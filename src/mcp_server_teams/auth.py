@@ -19,7 +19,28 @@ SCOPES = [
     "ChatMessage.Send",
     "Team.ReadBasic.All",
     "Channel.ReadBasic.All",
+    "Files.Read",
 ]
+
+
+def _resolve_scopes() -> list[str]:
+    """Base scopes plus any opt-in extras from ``TEAMS_EXTRA_SCOPES``.
+
+    Extras let power users request higher-privilege scopes (e.g.
+    ``ChannelMessage.Read.All`` to read channel messages) without baking an
+    admin-consent-requiring scope into the default login flow. Accepts a
+    comma- or space-separated list. Duplicates are removed, order preserved.
+    """
+    raw = os.environ.get("TEAMS_EXTRA_SCOPES", "")
+    extras = [s.strip() for s in raw.replace(",", " ").split() if s.strip()]
+    seen: set[str] = set()
+    merged: list[str] = []
+    for scope in [*SCOPES, *extras]:
+        key = scope.lower()
+        if key not in seen:
+            seen.add(key)
+            merged.append(scope)
+    return merged
 
 
 class TeamsAuth:
@@ -76,7 +97,7 @@ class TeamsAuth:
         accounts = self._app.get_accounts()
         if not accounts:
             return None
-        result = self._app.acquire_token_silent(SCOPES, account=accounts[0])
+        result = self._app.acquire_token_silent(_resolve_scopes(), account=accounts[0])
         self._save_cache()
         if result and "access_token" in result:
             return result["access_token"]
@@ -84,7 +105,7 @@ class TeamsAuth:
 
     async def device_code_login_start(self) -> dict[str, Any]:
         """Start device code flow. Returns user_code and URL immediately."""
-        flow = self._app.initiate_device_flow(scopes=SCOPES)
+        flow = self._app.initiate_device_flow(scopes=_resolve_scopes())
         if "user_code" not in flow:
             return {"error": flow.get("error_description", "Failed to start device flow")}
 
